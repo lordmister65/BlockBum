@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#10152d" />
+  <meta name="description" content="BlockBum — uma corrida infinita de bloquinhos para jogar com controle remoto ou teclado." />
+  <title>BlockBum — Corrida Infinita</title>
+</head>
+<body>
+  <div id="app">
+    <canvas id="game" aria-label="Jogo BlockBum"></canvas>
+    <div id="hud" class="hud hidden" aria-live="off">
+      <div><span class="hud-label">PONTOS</span><strong id="score">0</strong></div>
+      <div><span class="hud-label">RECORDE</span><strong id="highScore">0</strong></div>
+    </div>
+    <main id="menu" class="overlay">
+      <div class="panel">
+        <div class="eyebrow">MR. FOGE STUDIO APRESENTA</div>
+        <h1>BLOCK<span>BUM</span></h1>
+        <p class="subtitle">CORRA. PULE. SUPERE SEU RECORDE.</p>
+        <div class="record">🏆 Melhor pontuação: <strong id="menuRecord">0</strong></div>
+        <button id="play" class="primary focused" autofocus>▶ JOGAR</button>
+        <button id="sound" class="secondary">♫ SOM: LIGADO</button>
+        <p class="instructions">↑ PULAR &nbsp; • &nbsp; → ACELERAR &nbsp; • &nbsp; ← FREAR<br/>OK / ENTER: SELECIONAR &nbsp; • &nbsp; ESC: PAUSAR</p>
+      </div>
+    </main>
+    <section id="pause" class="overlay hidden" aria-label="Jogo pausado">
+      <div class="panel">
+        <h2>PAUSADO</h2>
+        <button id="resume" class="primary focused">▶ CONTINUAR</button>
+        <button id="pauseHome" class="secondary">⌂ MENU INICIAL</button>
+      </div>
+    </section>
+    <section id="gameover" class="overlay hidden" aria-label="Fim de jogo">
+      <div class="panel">
+        <div class="eyebrow">FIM DE CORRIDA</div>
+        <h2>GAME OVER</h2>
+        <p class="final-label">SUA PONTUAÇÃO</p><div id="finalScore" class="final-score">0</div>
+        <p id="newRecord" class="new-record hidden">★ NOVO RECORDE! ★</p>
+        <p class="record">🏆 Recorde: <strong id="endRecord">0</strong></p>
+        <button id="retry" class="primary focused">↻ JOGAR DE NOVO</button>
+        <button id="home" class="secondary">⌂ MENU INICIAL</button>
+      </div>
+    </section>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
