@@ -218,7 +218,6 @@ function update(dt: number): void {
     musicStep++;
   }
 }
-const colors = ['#66e9ff', '#ffdc65', '#ff6ba2', '#a797ff'];
 function block(x: number, py: number, w: number, h: number, color: string, edge = '#182348'): void {
   ctx.fillStyle = edge; ctx.fillRect(Math.floor(x) + 3, Math.floor(py) + 4, w, h);
   ctx.fillStyle = color; ctx.fillRect(Math.floor(x), Math.floor(py), w, h);
