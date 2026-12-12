@@ -47,3 +47,11 @@ Esta versão usa Canvas 2D puro em vez de Phaser para reduzir tamanho de downloa
 - **HUD:** indicador de velocidade e dica inicial de pulo. Pontuação e recorde permanecem locais ao navegador.
 
 As funções de gamepad e controle remoto dependem das APIs e eventos efetivamente disponíveis no navegador da televisão.
+
+## Chefes e novos efeitos
+- Um chefe aparece após cerca de 23 segundos de sobrevivência, e volta em intervalos progressivos.
+- Aviso amarelo antes do laser rosa. **Laser no chão:** pule e segure ↑ (ou A no gamepad) para flutuar, consumindo energia de voo. **Laser no alto:** permaneça no chão.
+- Um ciclo completo rende 500 pontos de bônus. Barreiras comuns são suspensas durante o confronto.
+- Efeitos sonoros originais (pulo ascendente, alerta, laser, dano, acordes) sintetizados em tempo real com Web Audio API.
+- **Instrumentos Mr. Forge Studio:** o pacote não está neste repositório; os timbres atuais são sintetizados, sem usar nem afirmar que os samples externos foram incorporados.
+- Controle para tocar e segurar ↑ no celular. Compatibilidade de teclas em Smart TV requer teste no modelo real.
