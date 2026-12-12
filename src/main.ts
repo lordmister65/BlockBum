@@ -19,6 +19,8 @@ const scoreAtEnd = el<HTMLElement>('finalScore');
 const recordAtEnd = el<HTMLElement>('endRecord');
 const newRecord = el<HTMLElement>('newRecord');
 const soundButton = el<HTMLButtonElement>('sound');
+const speedLabel = el<HTMLElement>('speedValue');
+const hint = el<HTMLElement>('hint');
 
 const storedNumber = (key: string): number => {
   try { return Math.max(0, Number(localStorage.getItem(key)) || 0); } catch { return 0; }
@@ -52,6 +54,7 @@ soundButton.addEventListener('click', soundToggle);
 let mode: Mode = 'menu';
 let distance = 0, bonus = 0, score = 0, speed = 220, timer = 0, nextSpawn = 890, lastTime = 0;
 let y = FLOOR - SIZE, velocityY = 0, onGround = true, rotation = 0, screenShake = 0;
+let coyote = 0, jumpBuffer = 0, gamepadJumpHeld = false, gamepadPauseHeld = false;
 let hazards: Hazard[] = [], particles: Particle[] = [];
 const held = new Set<string>();
 let focusIndex = 0;
@@ -84,7 +87,9 @@ function makeParticles(x: number, py: number, color: string, count: number): voi
 }
 function reset(): void {
   distance = 0; bonus = 0; score = 0; speed = 220; timer = 0; nextSpawn = 890;
-  y = FLOOR - SIZE; velocityY = 0; rotation = 0; onGround = true;
+  y = FLOOR - SIZE; velocityY = 0; rotation = 0; onGround = true; coyote = 0; jumpBuffer = 0;
+  gamepadJumpHeld = false; gamepadPauseHeld = false; musicStep = 0;
+  hint.classList.remove('hidden');
   hazards = []; particles = []; screenShake = 0; held.clear(); musicClock = 0;
 }
 function start(): void {
@@ -111,8 +116,14 @@ function die(): void {
   updatePanels();
 }
 function jump(): void {
-  if (mode !== 'playing' || !onGround) return;
-  velocityY = -660; onGround = false;
+  if (mode !== 'playing') return;
+  jumpBuffer = 0.14;
+  tryJump();
+}
+function tryJump(): void {
+  if (jumpBuffer <= 0 || (!onGround && coyote <= 0)) return;
+  velocityY = -660; onGround = false; coyote = 0; jumpBuffer = 0;
+  hint.classList.add('hidden');
   makeParticles(PX + SIZE * 0.5, FLOOR - 2, '#6df6fa', 7);
   tone(520, 0.09);
 }
@@ -121,9 +132,9 @@ function normalizeKey(e: KeyboardEvent): string {
 }
 window.addEventListener('keydown', (event) => {
   const key = normalizeKey(event);
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'Escape'].includes(key)) event.preventDefault();
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'Escape', 'Backspace'].includes(key)) event.preventDefault();
   if (mode !== 'playing') {
-    if (key === 'Escape' || key.toLowerCase() === 'p') {
+    if (key === 'Escape' || key === 'Backspace' || key.toLowerCase() === 'p') {
       if (mode === 'paused') togglePause();
       else if (mode === 'over') goMenu();
       return;
@@ -133,13 +144,15 @@ window.addEventListener('keydown', (event) => {
     if (key === 'Enter' || key === 'Space') { if (!event.repeat) buttonsVisible()[focusIndex]?.click(); return; }
     return;
   }
-  if (key === 'Escape' || key.toLowerCase() === 'p') { if (!event.repeat) togglePause(); return; }
+  if (key === 'Escape' || key === 'Backspace' || key.toLowerCase() === 'p') { if (!event.repeat) togglePause(); return; }
   held.add(key);
   if ((key === 'ArrowUp' || key === 'Space' || key === 'w') && !event.repeat) jump();
 });
 window.addEventListener('keyup', e => held.delete(normalizeKey(e)));
 window.addEventListener('blur', () => { if (mode === 'playing') togglePause(); });
 canvas.addEventListener('pointerdown', () => { if (mode === 'playing') jump(); });
+el<HTMLButtonElement>('touchJump').addEventListener('pointerdown', (e) => { e.preventDefault(); jump(); });
+el<HTMLButtonElement>('touchPause').addEventListener('click', () => { if (mode === 'playing') togglePause(); });
 el<HTMLButtonElement>('play').addEventListener('click', start);
 el<HTMLButtonElement>('retry').addEventListener('click', start);
 el<HTMLButtonElement>('home').addEventListener('click', goMenu);
@@ -162,16 +175,36 @@ function spawn(): void {
 function inGap(x: number): boolean {
   return hazards.some(h => h.kind === 'gap' && x > h.x + 4 && x < h.x + h.width - 4);
 }
+function pollGamepad(): void {
+  if (!navigator.getGamepads) return;
+  const pad = Array.from(navigator.getGamepads()).find((p): p is Gamepad => p !== null);
+  if (!pad) { held.delete('GamepadRight'); held.delete('GamepadLeft'); gamepadJumpHeld = false; gamepadPauseHeld = false; return; }
+  const pressed = (n: number): boolean => Boolean(pad.buttons[n]?.pressed);
+  const right = pressed(15) || (pad.axes[0] ?? 0) > 0.5;
+  const left = pressed(14) || (pad.axes[0] ?? 0) < -0.5;
+  right ? held.add('GamepadRight') : held.delete('GamepadRight');
+  left ? held.add('GamepadLeft') : held.delete('GamepadLeft');
+  const jumpPressed = pressed(0) || pressed(12);
+  const pausePressed = pressed(9);
+  if (mode === 'playing' && jumpPressed && !gamepadJumpHeld) jump();
+  if (pausePressed && !gamepadPauseHeld) togglePause();
+  gamepadJumpHeld = jumpPressed;
+  gamepadPauseHeld = pausePressed;
+}
 function update(dt: number): void {
   screenShake = Math.max(0, screenShake - 30 * dt);
   particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt; p.life -= dt; });
   particles = particles.filter(p => p.life > 0);
   if (mode !== 'playing') return;
   timer += dt;
+  jumpBuffer = Math.max(0, jumpBuffer - dt);
+  coyote = Math.max(0, coyote - dt);
+  if (timer > 5) hint.classList.add('hidden');
   const base = Math.min(405, 220 + timer * 1.35);
-  const target = held.has('ArrowRight') || held.has('d') ? base * 1.28 :
-    held.has('ArrowLeft') || held.has('a') ? base * 0.65 : base;
+  const target = held.has('ArrowRight') || held.has('d') || held.has('GamepadRight') ? base * 1.28 :
+    held.has('ArrowLeft') || held.has('a') || held.has('GamepadLeft') ? base * 0.65 : base;
   speed += (target - speed) * Math.min(1, dt * 3.5);
+  speedLabel.textContent = String(Math.round(speed / 10));
   const previous = distance; distance += speed * dt;
   if (nextSpawn < distance + W * 1.5) spawn();
   // Physics. The feet can stand on a ledge if either half is still supported.
@@ -181,8 +214,14 @@ function update(dt: number): void {
   y += velocityY * dt;
   if (supported && velocityY >= 0 && previousBottom <= FLOOR + 8 && y + SIZE >= FLOOR) {
     if (!onGround) { tone(240, 0.035, 'triangle', 0.018); makeParticles(PX + SIZE / 2, FLOOR, '#8bdbff', 3); }
-    y = FLOOR - SIZE; velocityY = 0; onGround = true; rotation = Math.round(rotation / (Math.PI / 2)) * (Math.PI / 2);
-  } else { onGround = false; if (!supported) velocityY = Math.max(velocityY, 80); }
+    y = FLOOR - SIZE; velocityY = 0; onGround = true; coyote = 0.09;
+    rotation = Math.round(rotation / (Math.PI / 2)) * (Math.PI / 2);
+  } else {
+    if (onGround && supported) coyote = 0.09;
+    onGround = false;
+    if (!supported && velocityY >= 0) velocityY = Math.max(velocityY, 80);
+  }
+  tryJump();
   if (!onGround) rotation += dt * 5.1;
   if (y > H + 100) { die(); return; }
   const playerX = distance + PX;
@@ -308,6 +347,7 @@ function draw(): void {
 function frame(now: number): void {
   const dt = Math.min(0.033, Math.max(0, (now - (lastTime || now)) / 1000));
   lastTime = now;
+  pollGamepad();
   update(dt);
   draw();
   requestAnimationFrame(frame);
