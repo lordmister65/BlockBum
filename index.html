@@ -12,8 +12,10 @@
     <canvas id="game" aria-label="Jogo BlockBum"></canvas>
     <div id="hud" class="hud hidden" aria-live="off">
       <div><span class="hud-label">PONTOS</span><strong id="score">0</strong></div>
-      <div><span class="hud-label">RECORDE</span><strong id="highScore">0</strong></div>
+      <div class="hud-right"><span class="hud-label">RECORDE</span><strong id="highScore">0</strong><span class="hud-label">VELOCIDADE <span id="speedValue">22</span></span></div>
     </div>
+    <div id="hint" class="hint hidden">↑ / A PARA PULAR</div>
+    <div class="touch-controls" aria-label="Controles por toque"><button id="touchJump" type="button" aria-label="Pular">↑ PULAR</button><button id="touchPause" type="button" aria-label="Pausar">Ⅱ</button></div>
     <main id="menu" class="overlay">
       <div class="panel">
         <div class="eyebrow">MR. FOGE STUDIO APRESENTA</div>
