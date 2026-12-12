@@ -3,6 +3,8 @@ import './style.css';
 type Mode = 'menu' | 'playing' | 'paused' | 'over';
 type HazardKind = 'spikes' | 'block' | 'gap';
 type Hazard = { x: number; width: number; kind: HazardKind; passed: boolean };
+type BossPhase = 'warningLow' | 'laserLow' | 'warningHigh' | 'laserHigh' | 'escape';
+type Boss = { time: number; phase: BossPhase; phaseTime: number; x: number; cycle: number };
 type Particle = { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; color: string };
 const W = 960, H = 540, FLOOR = 418, SIZE = 39, PX = 190;
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
@@ -43,6 +45,29 @@ function tone(freq: number, duration = 0.09, type: OscillatorType = 'square', ga
     oscillator.start(); oscillator.stop(audio.currentTime + duration);
   } catch { /* audio unavailable in this browser */ }
 }
+
+function instrument(freq: number, duration: number, preset: 'piano' | 'jump' | 'laser' | 'hit' | 'alert'): void {
+  if (!audioEnabled) return;
+  try {
+    audio ??= new AudioContext();
+    if (audio.state === 'suspended') void audio.resume();
+    const now = audio.currentTime;
+    const osc = audio.createOscillator(), env = audio.createGain(), filter = audio.createBiquadFilter();
+    osc.type = preset === 'piano' ? 'triangle' : preset === 'laser' ? 'sawtooth' : 'square';
+    filter.type = 'lowpass'; filter.frequency.value = preset === 'piano' ? 1750 : 3000;
+    const volume = preset === 'laser' ? .035 : preset === 'alert' ? .026 : .048;
+    env.gain.setValueAtTime(.0001, now);
+    env.gain.exponentialRampToValueAtTime(volume, now + .012);
+    env.gain.exponentialRampToValueAtTime(.0001, now + duration);
+    osc.frequency.setValueAtTime(Math.max(40, freq), now);
+    if (preset === 'jump') osc.frequency.exponentialRampToValueAtTime(freq * 1.8, now + duration);
+    if (preset === 'laser') osc.frequency.exponentialRampToValueAtTime(Math.max(45, freq * .38), now + duration);
+    if (preset === 'hit') osc.frequency.exponentialRampToValueAtTime(60, now + duration);
+    osc.connect(filter).connect(env).connect(audio.destination);
+    osc.start(now); osc.stop(now + duration + .02);
+  } catch { /* Browser may block or not support audio */ }
+}
+function chord(notes: number[]): void { notes.forEach((n, i) => instrument(n, .22 + i * .03, 'piano')); }
 function soundToggle(): void {
   audioEnabled = !audioEnabled;
   soundButton.textContent = audioEnabled ? '♫ SOM: LIGADO' : '♫ SOM: DESLIGADO';
@@ -56,6 +81,13 @@ let distance = 0, bonus = 0, score = 0, speed = 220, timer = 0, nextSpawn = 890,
 let y = FLOOR - SIZE, velocityY = 0, onGround = true, rotation = 0, screenShake = 0;
 let coyote = 0, jumpBuffer = 0, gamepadJumpHeld = false, gamepadPauseHeld = false;
 let hazards: Hazard[] = [], particles: Particle[] = [];
+let boss: Boss | null = null, nextBossAt = 23, bossCount = 0, hoverEnergy = 100;
+const BOSS_PHASES: { phase: BossPhase; duration: number }[] = [
+  { phase: 'warningLow', duration: 2.4 }, { phase: 'laserLow', duration: 3.2 },
+  { phase: 'warningHigh', duration: 2.1 }, { phase: 'laserHigh', duration: 2.8 },
+  { phase: 'warningLow', duration: 1.8 }, { phase: 'laserLow', duration: 2.9 },
+  { phase: 'escape', duration: 1.3 }
+];
 const held = new Set<string>();
 let focusIndex = 0;
 const rng = (min: number, max: number): number => min + Math.random() * (max - min);
@@ -92,10 +124,10 @@ function reset(): void {
   y = FLOOR - SIZE; velocityY = 0; rotation = 0; onGround = true; coyote = 0; jumpBuffer = 0;
   gamepadJumpHeld = false; gamepadPauseHeld = false; musicStep = 0;
   hint.classList.remove('hidden');
-  hazards = []; particles = []; screenShake = 0; held.clear(); musicClock = 0;
+  hazards = []; particles = []; screenShake = 0; held.clear(); musicClock = 0; boss = null; nextBossAt = 23; bossCount = 0; hoverEnergy = 100;
 }
 function start(): void {
-  reset(); mode = 'playing'; updatePanels(); tone(440, 0.12); 
+  reset(); mode = 'playing'; updatePanels(); chord([261.63, 329.63, 392]); 
 }
 function goMenu(): void { mode = 'menu'; held.clear(); updatePanels(); }
 function togglePause(): void {
@@ -114,7 +146,7 @@ function die(): void {
   newRecord.classList.toggle('hidden', !isRecord);
   scoreAtEnd.textContent = String(score);
   recordAtEnd.textContent = String(highScore);
-  tone(155, 0.35, 'sawtooth', 0.07);
+  instrument(180, .44, 'hit');
   updatePanels();
 }
 function jump(): void {
@@ -127,7 +159,7 @@ function tryJump(): void {
   velocityY = -660; onGround = false; coyote = 0; jumpBuffer = 0;
   hint.classList.add('hidden');
   makeParticles(PX + SIZE * 0.5, FLOOR - 2, '#6df6fa', 7);
-  tone(520, 0.09);
+  instrument(340, .2, 'jump');
 }
 function normalizeKey(e: KeyboardEvent): string {
   return e.key === ' ' ? 'Space' : e.key;
@@ -153,7 +185,8 @@ window.addEventListener('keydown', (event) => {
 window.addEventListener('keyup', e => held.delete(normalizeKey(e)));
 window.addEventListener('blur', () => { if (mode === 'playing') togglePause(); });
 canvas.addEventListener('pointerdown', () => { if (mode === 'playing') jump(); });
-el<HTMLButtonElement>('touchJump').addEventListener('pointerdown', (e) => { e.preventDefault(); jump(); });
+el<HTMLButtonElement>('touchJump').addEventListener('pointerdown', (e) => { e.preventDefault(); held.add('TouchJump'); jump(); });
+['pointerup','pointercancel','pointerleave'].forEach(type => el<HTMLButtonElement>('touchJump').addEventListener(type, () => held.delete('TouchJump')));
 el<HTMLButtonElement>('touchPause').addEventListener('click', () => { if (mode === 'playing') togglePause(); });
 el<HTMLButtonElement>('play').addEventListener('click', start);
 el<HTMLButtonElement>('retry').addEventListener('click', start);
@@ -174,6 +207,53 @@ function spawn(): void {
   // At least 350px of clear space, with difficulty affecting frequency.
   nextSpawn += width + rng(375 - difficulty * 55, 540 - difficulty * 65);
 }
+
+function beginBoss(): void {
+  bossCount++;
+  boss = { time: 0, phase: 'warningLow', phaseTime: 0, x: W + 90, cycle: 0 };
+  // No random obstacles during the encounter. Existing obstacles are cleared to prevent unfair hits.
+  hazards = hazards.filter(h => h.x + h.width < distance + PX - 80);
+  nextSpawn = distance + W + 800;
+  chord([220, 277.18, 329.63]);
+}
+function updateBoss(dt: number): void {
+  if (!boss) return;
+  const b = boss;
+  b.time += dt; b.phaseTime += dt;
+  b.x += (W - 128 - b.x) * Math.min(1, dt * 3);
+  const active = b.phase === 'laserLow' || b.phase === 'laserHigh';
+  const low = b.phase === 'laserLow';
+  const upper = b.phase === 'laserHigh';
+  // Holding UP levitates the character while the lower laser is active.
+  const lifting = held.has('ArrowUp') || held.has('Space') || held.has('w') || held.has('GamepadJump') || held.has('TouchJump');
+  if (lifting && hoverEnergy > 0 && !onGround) {
+    velocityY = Math.min(velocityY, -205);
+    hoverEnergy = Math.max(0, hoverEnergy - 24 * dt);
+  } else if (onGround) hoverEnergy = Math.min(100, hoverEnergy + 65 * dt);
+  else hoverEnergy = Math.min(100, hoverEnergy + 12 * dt);
+  if (active) {
+    // Beam spans the arena; upper beam is deliberately above the standing character.
+    const beamTop = low ? FLOOR - 43 : 246;
+    const beamBottom = low ? FLOOR - 20 : 269;
+    if (y + SIZE - 7 > beamTop && y + 7 < beamBottom) {
+      die(); return;
+    }
+  }
+  if (b.phaseTime >= BOSS_PHASES[b.cycle].duration) {
+    b.phaseTime = 0; b.cycle++;
+    if (b.cycle >= BOSS_PHASES.length) {
+      boss = null; bonus += 500; nextBossAt = timer + 50;
+      nextSpawn = distance + W + 340;
+      makeParticles(W - 140, 225, '#ffdd6b', 45);
+      chord([523.25, 659.25, 783.99]); return;
+    }
+    b.phase = BOSS_PHASES[b.cycle].phase;
+    if (b.phase === 'laserLow' || b.phase === 'laserHigh') instrument(760, .46, 'laser');
+    else if (b.phase !== 'escape') instrument(680, .16, 'alert');
+  }
+  if (b.phase.startsWith('warning') && Math.floor(b.phaseTime * 3) !== Math.floor((b.phaseTime - dt) * 3))
+    instrument(660, .08, 'alert');
+}
 function inGap(x: number): boolean {
   return hazards.some(h => h.kind === 'gap' && x > h.x + 4 && x < h.x + h.width - 4);
 }
@@ -187,6 +267,7 @@ function pollGamepad(): void {
   right ? held.add('GamepadRight') : held.delete('GamepadRight');
   left ? held.add('GamepadLeft') : held.delete('GamepadLeft');
   const jumpPressed = pressed(0) || pressed(12);
+  jumpPressed ? held.add('GamepadJump') : held.delete('GamepadJump');
   const pausePressed = pressed(9);
   if (mode === 'playing' && jumpPressed && !gamepadJumpHeld) jump();
   if (pausePressed && !gamepadPauseHeld) togglePause();
@@ -208,7 +289,8 @@ function update(dt: number): void {
   speed += (target - speed) * Math.min(1, dt * 3.5);
   speedLabel.textContent = String(Math.round(speed / 10));
   const previous = distance; distance += speed * dt;
-  if (nextSpawn < distance + W * 1.5) spawn();
+  if (!boss && timer >= nextBossAt) beginBoss();
+  if (!boss && nextSpawn < distance + W * 1.5) spawn();
   // Physics. The feet can stand on a ledge if either half is still supported.
   const footWorldX = distance + PX + SIZE * 0.5;
   const supported = !inGap(footWorldX);
@@ -224,11 +306,15 @@ function update(dt: number): void {
     if (!supported && velocityY >= 0) velocityY = Math.max(velocityY, 80);
   }
   tryJump();
+  if (boss) updateBoss(dt);
+  if (mode !== 'playing') return;
+  // Keep the character inside the play field while hovering.
+  if (y < 92) { y = 92; velocityY = Math.max(0, velocityY); }
   if (!onGround) rotation += dt * 5.1;
   if (y > H + 100) { die(); return; }
   const playerX = distance + PX;
   for (const hazard of hazards) {
-    if (hazard.kind !== 'gap') {
+    if (!boss && hazard.kind !== 'gap') {
       const h = hazard.kind === 'block' ? 50 : 28;
       const top = FLOOR - h;
       // Smaller hitboxes than visible art make play on a TV remote more forgiving.
@@ -240,7 +326,7 @@ function update(dt: number): void {
     if (!hazard.passed && hazard.x + hazard.width < playerX) {
       hazard.passed = true;
       bonus += 35;
-      tone(660, 0.06, 'triangle', 0.018);
+      instrument(740, .15, 'piano');
     }
   }
   hazards = hazards.filter(h => h.x + h.width > distance - 100);
@@ -250,7 +336,7 @@ function update(dt: number): void {
   if (onGround && Math.floor(previous / 35) !== Math.floor(distance / 35)) {
     makeParticles(PX + 6, FLOOR, '#8ae2fc', 1);
   }
-  // Small, original looping chiptune (no copyrighted samples or external assets).
+  // Original synthesized notes; external Mr. Forge Studio instrument files are not part of this repository.
   musicClock += dt;
   if (musicClock >= 0.22) {
     musicClock -= 0.22;
@@ -317,6 +403,41 @@ function draw(): void {
         ctx.beginPath(); ctx.moveTo(left, FLOOR); ctx.lineTo((left + right) / 2, FLOOR - 31); ctx.lineTo(right, FLOOR); ctx.closePath(); ctx.fill();
       }
     }
+  }
+
+  if (boss) {
+    const b = boss;
+    const warn = b.phase === 'warningLow' || b.phase === 'warningHigh';
+    const low = b.phase === 'warningLow' || b.phase === 'laserLow';
+    const laser = b.phase === 'laserLow' || b.phase === 'laserHigh';
+    const beamY = low ? FLOOR - 43 : 246;
+    // Clear visible warning before every laser: striped lane and a phase label.
+    if (warn || laser) {
+      ctx.fillStyle = warn ? 'rgba(255,195,65,.24)' : 'rgba(255,45,124,.22)';
+      ctx.fillRect(0, beamY, W - 95, 23);
+      if (warn) {
+        ctx.fillStyle = '#ffdb73';
+        for (let xx = (t * -170) % 50; xx < W - 90; xx += 50) ctx.fillRect(xx, beamY + 9, 23, 5);
+      } else {
+        ctx.shadowColor = '#ff3c8b'; ctx.shadowBlur = 22;
+        ctx.fillStyle = '#ff57a8'; ctx.fillRect(0, beamY + 6, W - 96, 11);
+        ctx.fillStyle = '#fff2fa'; ctx.fillRect(0, beamY + 10, W - 96, 3);
+        ctx.shadowBlur = 0;
+      }
+    }
+    ctx.save();
+    ctx.translate(b.x, b.phase === 'laserHigh' || b.phase === 'warningHigh' ? 192 : FLOOR - 132);
+    ctx.fillStyle = '#7b3b9a'; ctx.fillRect(-24, -24, 61, 57);
+    ctx.fillStyle = '#e777dc'; ctx.fillRect(-18, -18, 48, 44);
+    ctx.fillStyle = '#222344'; ctx.fillRect(-6, -3, 10, 10);ctx.fillRect(17, -3, 10, 10);
+    ctx.fillStyle = '#ffe9aa';ctx.fillRect(-6, 20, 33, 5);
+    ctx.restore();
+    ctx.fillStyle = '#fff1b5';ctx.font = 'bold 21px sans-serif';ctx.textAlign = 'center';
+    ctx.fillText(warn ? (low ? '⚠ LASER NO CHÃO — SEGURE ↑' : '⚠ LASER NO ALTO — FIQUE EMBAIXO') :
+      laser ? (low ? 'SEGURE ↑ PARA FLUTUAR!' : 'FIQUE NO CHÃO!') : 'BOSS DERROTADO!', W / 2, 118);
+    ctx.fillStyle = '#1c2850';ctx.fillRect(24, H - 48, 180, 15);
+    ctx.fillStyle = '#58e9ff';ctx.fillRect(26, H - 46, 176 * hoverEnergy / 100, 11);
+    ctx.fillStyle = '#fff';ctx.font = '14px sans-serif';ctx.textAlign = 'left';ctx.fillText('ENERGIA DE VOO', 25, H - 56);
   }
   // Decorative floor cap, excluding gaps.
   for (let x = -(offset % 38); x < W; x += 38) {
