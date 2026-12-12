@@ -38,3 +38,12 @@ Música e efeitos **originais sintetizados via Web Audio API** (sem arquivos ext
 
 ## Observações
 Esta versão usa Canvas 2D puro em vez de Phaser para reduzir tamanho de download e dependências no navegador da TV. O jogo não exige backend ou banco SQL.
+
+## Melhorias de jogabilidade
+- **Pulo mais tolerante:** janela curta após sair da borda (coyote time) e comando antecipado de pulo (jump buffer).
+- **Controle USB/Bluetooth:** suporte a gamepad padrão (direcional/analógico para acelerar/frear, A ou seta para cima para pular, Start para pausar).
+- **Controle remoto:** setas, Enter/OK e Backspace para pausar (quando o navegador permite capturar a tecla).
+- **Celular:** botão de pular e pausar na tela; também é possível tocar na área do jogo para pular.
+- **HUD:** indicador de velocidade e dica inicial de pulo. Pontuação e recorde permanecem locais ao navegador.
+
+As funções de gamepad e controle remoto dependem das APIs e eventos efetivamente disponíveis no navegador da televisão.
