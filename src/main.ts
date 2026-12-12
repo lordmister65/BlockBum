@@ -78,6 +78,8 @@ function updatePanels(): void {
   hud.classList.toggle('hidden', mode !== 'playing' && mode !== 'paused');
   scoreOnMenu.textContent = String(highScore);
   highLabel.textContent = String(highScore);
+  el<HTMLElement>('touchControls').classList.toggle('hidden', mode !== 'playing');
+  hint.classList.toggle('hidden', mode !== 'playing' || timer > 5);
   if (mode !== 'playing') setFocus(0);
 }
 function makeParticles(x: number, py: number, color: string, count: number): void {
