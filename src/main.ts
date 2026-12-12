@@ -5,6 +5,7 @@ type HazardKind = 'spikes' | 'block' | 'gap';
 type Hazard = { x: number; width: number; kind: HazardKind; passed: boolean };
 type BossPhase = 'warningLow' | 'laserLow' | 'warningHigh' | 'laserHigh' | 'escape';
 type Boss = { time: number; phase: BossPhase; phaseTime: number; x: number; cycle: number };
+type Projectile = { x: number; y: number; vx: number; vy: number };
 type Particle = { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; color: string };
 const W = 960, H = 540, FLOOR = 418, SIZE = 39, PX = 190;
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
@@ -82,6 +83,7 @@ let y = FLOOR - SIZE, velocityY = 0, onGround = true, rotation = 0, screenShake 
 let coyote = 0, jumpBuffer = 0, gamepadJumpHeld = false, gamepadPauseHeld = false;
 let hazards: Hazard[] = [], particles: Particle[] = [];
 let boss: Boss | null = null, nextBossAt = 23, bossCount = 0, hoverEnergy = 100;
+let projectiles: Projectile[] = [], shotClock = 0;
 const BOSS_PHASES: { phase: BossPhase; duration: number }[] = [
   { phase: 'warningLow', duration: 2.4 }, { phase: 'laserLow', duration: 3.2 },
   { phase: 'warningHigh', duration: 2.1 }, { phase: 'laserHigh', duration: 2.8 },
@@ -124,7 +126,7 @@ function reset(): void {
   y = FLOOR - SIZE; velocityY = 0; rotation = 0; onGround = true; coyote = 0; jumpBuffer = 0;
   gamepadJumpHeld = false; gamepadPauseHeld = false; musicStep = 0;
   hint.classList.remove('hidden');
-  hazards = []; particles = []; screenShake = 0; held.clear(); musicClock = 0; boss = null; nextBossAt = 23; bossCount = 0; hoverEnergy = 100;
+  hazards = []; particles = []; screenShake = 0; held.clear(); musicClock = 0; boss = null; nextBossAt = 23; bossCount = 0; hoverEnergy = 100; projectiles = []; shotClock = 0;
 }
 function start(): void {
   reset(); mode = 'playing'; updatePanels(); chord([261.63, 329.63, 392]); 
@@ -213,7 +215,7 @@ function beginBoss(): void {
   boss = { time: 0, phase: 'warningLow', phaseTime: 0, x: W + 90, cycle: 0 };
   // No random obstacles during the encounter. Existing obstacles are cleared to prevent unfair hits.
   hazards = hazards.filter(h => h.x + h.width < distance + PX - 80);
-  nextSpawn = distance + W + 800;
+  nextSpawn = distance + W + 800; projectiles = []; shotClock = 0;
   chord([220, 277.18, 329.63]);
 }
 function updateBoss(dt: number): void {
@@ -231,6 +233,27 @@ function updateBoss(dt: number): void {
     hoverEnergy = Math.max(0, hoverEnergy - 24 * dt);
   } else if (onGround) hoverEnergy = Math.min(100, hoverEnergy + 65 * dt);
   else hoverEnergy = Math.min(100, hoverEnergy + 12 * dt);
+  // The creature throws a slow glowing orb during warning phases, not during the laser itself.
+  if (b.phase === 'warningHigh' || b.phase === 'warningLow') {
+    shotClock += dt;
+    if (shotClock >= 1.55 && b.phaseTime < BOSS_PHASES[b.cycle].duration - .38) {
+      shotClock = 0;
+      const startY = b.phase === 'warningHigh' ? 220 : FLOOR - 115;
+      const dx = PX - b.x;
+      const dy = (y + SIZE / 2) - startY;
+      const length = Math.max(1, Math.hypot(dx, dy));
+      projectiles.push({ x: b.x, y: startY, vx: dx / length * 255, vy: dy / length * 255 });
+      instrument(530, .16, 'laser');
+    }
+  }
+  for (const shot of projectiles) {
+    shot.x += shot.vx * dt; shot.y += shot.vy * dt;
+    if (Math.abs(shot.x - (PX + SIZE / 2)) < SIZE * .38 + 8 &&
+        Math.abs(shot.y - (y + SIZE / 2)) < SIZE * .38 + 8) {
+      die(); return;
+    }
+  }
+  projectiles = projectiles.filter(p => p.x > -30 && p.x < W + 60 && p.y > -30 && p.y < H + 60);
   if (active) {
     // Beam spans the arena; upper beam is deliberately above the standing character.
     const beamTop = low ? FLOOR - 43 : 246;
@@ -242,7 +265,7 @@ function updateBoss(dt: number): void {
   if (b.phaseTime >= BOSS_PHASES[b.cycle].duration) {
     b.phaseTime = 0; b.cycle++;
     if (b.cycle >= BOSS_PHASES.length) {
-      boss = null; bonus += 500; nextBossAt = timer + 50;
+      boss = null; projectiles = []; bonus += 500; nextBossAt = timer + 50;
       nextSpawn = distance + W + 340;
       makeParticles(W - 140, 225, '#ffdd6b', 45);
       chord([523.25, 659.25, 783.99]); return;
@@ -432,6 +455,11 @@ function draw(): void {
     ctx.fillStyle = '#222344'; ctx.fillRect(-6, -3, 10, 10);ctx.fillRect(17, -3, 10, 10);
     ctx.fillStyle = '#ffe9aa';ctx.fillRect(-6, 20, 33, 5);
     ctx.restore();
+    for (const shot of projectiles) {
+      ctx.save();ctx.shadowColor = '#f7bdff';ctx.shadowBlur = 20;
+      ctx.fillStyle = '#fff3c9';ctx.beginPath();ctx.arc(shot.x,shot.y,12,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle = '#e176f8';ctx.lineWidth = 5;ctx.stroke();ctx.restore();
+    }
     ctx.fillStyle = '#fff1b5';ctx.font = 'bold 21px sans-serif';ctx.textAlign = 'center';
     ctx.fillText(warn ? (low ? '⚠ LASER NO CHÃO — SEGURE ↑' : '⚠ LASER NO ALTO — FIQUE EMBAIXO') :
       laser ? (low ? 'SEGURE ↑ PARA FLUTUAR!' : 'FIQUE NO CHÃO!') : 'BOSS DERROTADO!', W / 2, 118);
